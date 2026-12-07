@@ -409,6 +409,37 @@ local function patch_style_table(t)
     return rec.changed > 0
 end
 
+-- Tile art drawn by a RetainerBox effect material that cuts a texture (param TileArt) to the shape of
+-- the retainer's content (M_UI_RB_AlphaImageCut). The content is a plain fill, so the art is invisible
+-- to the classification; what an overlay draws after it sits on artwork.
+local ART_EFFECT = { "ImageCut" }
+local function art_effect(r)
+    local m = ok(function() return r:GetEffectMaterial() end)
+    for _ = 1, 4 do
+        if not valid(m) then return false end
+        if any(short(m), ART_EFFECT) then return true end
+        m = ok(function() return m.Parent end)
+    end
+    return false
+end
+-- w (or the Border wrapping it) is such a retainer; only positive results are cached, the effect
+-- material can be assigned after the widget is first seen
+local function art_layer(w, F)
+    if F.art then return true end
+    local r, RF = w, F
+    for _ = 1, 2 do
+        if RF.cf.retainer then
+            if art_effect(r) then F.art = true; return true end
+            return false
+        end
+        if not RF.cf.border then return false end
+        r = ok(function() return r:GetChildAt(0) end)
+        if not valid(r) then return false end
+        RF = facts(r)
+    end
+    return false
+end
+
 -- One task = one widget plus the context it inherits:
 --   bg   = what is drawn behind it (nil = backdrop, which is dark after the scene/vignette fixes)
 --   tint = inherited color multiplier (Border.ContentColorAndOpacity, UserWidget.ColorAndOpacity)
@@ -552,6 +583,10 @@ local function process(t, out, push)
                 end
             else
                 later[#later + 1] = { w = child, bg = cf.overlay and siblingBg or childBg, depth = depth + 1, path = path, tint = childTint, rb = childRb }
+                if cf.overlay and art_layer(child, CF) then
+                    siblingBg = "art"
+                    if DEV then out.tree[#out.tree + 1] = ind .. " (art layer " .. CF.name .. ")" end
+                end
             end
         end
     end

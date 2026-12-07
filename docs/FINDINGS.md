@@ -1,6 +1,6 @@
 # Findings
 
-Notes from reverse engineering the front end (game build 26133805).
+Notes from reverse engineering the front end (game build 26133805; still valid on 27200067).
 
 ## Main-menu 3D scene (`/Game/Griffin/Maps/L_FrontEnd`)
 
@@ -100,6 +100,12 @@ Details that mattered:
   only for tables of blocks the walk reaches (menus, not the HUD). Blocks that already built their
   styles are refreshed with `SetTextStyleSet(nil)` + `SetTextStyleSet(table)` (the same table is a
   no-op). Seen: `DT_RichText_Bootflow` (photosensitivity warning), `DT_RichText_Display_A`.
+- **Tile art lives in a retainer effect.** Main-menu tiles (`WBP_FE_TileCommon_Btn`, `WBP_FE_Store_Btn`)
+  draw a plain squircle fill (`Img_Tile_Fill`) inside `RB_ImageMask`, whose effect material
+  (`M_UI_RB_AlphaImageCut`, texture param `TileArt`) cuts the art to the fill's shape. The walk sees
+  only the fill, so the titles drawn after it counted as "on backdrop" and their navy was lightened,
+  unreadable on the off-white Add-Ons tile (added in build 27200067). An overlay child that is, or
+  wraps, a retainer with an `ImageCut` effect now marks the later siblings as on artwork.
 - **Tint wrappers dim artwork too.** Locked cards set `B_ImageTint`'s content tint to grey (0.30) to dim
   their art; lifting it to cream washed them out. Only near-black tints (text) are lightened.
 
