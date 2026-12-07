@@ -11,7 +11,10 @@ What makes it white, in order of importance:
    - slot 1: `MI_FrontendFloor_Unlit` (unlit, `Param` = 0.950 0.831 0.665) – the white wall
 2. **Sky atmosphere** behind it: also renders near-white. Hiding only the studio shows a blue sky.
 3. `SM_LiminalSphereBackground` (6 actors, unlit cream) and `Plane` (unlit floor): mostly hidden
-   behind the studio; hiding them alone changes almost nothing.
+   behind the studio; hiding them alone changes almost nothing. Exception: while matchmaking, the
+   camera moves to the player line-up (around x = -40000), where `Plane` (a plain `StaticMeshActor`,
+   `M_FrontendFloor_Unlit`) shows as a white band behind the vehicle. Every mesh drawn with a
+   `M_FrontendFloor_*` material is now tinted (`Plane` with the floor color, the rest the wall color).
 4. `BP_FogPlane_VFX_C` (10 actors): soft white haze cards.
 
 Everything uses `M_FrontendFloor_Unlit` as the base material, with a single vector parameter `Param`
@@ -25,6 +28,10 @@ Other facts:
 - Turning the height fog on with a dim sky light gives a brown fog look, but it hides the vehicle.
 - `LevelSequenceActor`s (`LS_SplashScreen_01`) are not playing on the main menu.
 - Dimming lights does not darken the wall, because it's unlit.
+- Level changes are caught with `NotifyOnNewObject("/Script/Engine.PlayerController")`, so the set is
+  tinted on the next frame instead of on the next 1 s tick. A level where nothing was found is looked at
+  again for a few seconds, because parts can stream in after the controller exists. This did not remove
+  the white flash when returning to the main menu after a tour; that is still open.
 
 Variants tried (screenshots in `docs/img`):
 

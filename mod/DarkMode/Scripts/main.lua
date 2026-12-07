@@ -6,14 +6,16 @@
 --   SM_FrontEndStudio_01 slot 1 (unlit cyclorama wall)  -> dark teal
 --   SM_FrontEndStudio_01 slot 0 (lit floor)             -> dark brown
 --   SM_LiminalSphereBackground (unlit cream spheres)    -> dark teal (the backdrop in the hubs)
+--   other meshes in the studio materials (M_FrontendFloor_*): "Plane" (the unlit floor behind the
+--   matchmaking line-up) -> dark brown, anything else -> dark teal
 --   BP_FogPlane_VFX_C (white haze cards)                -> hidden: all in the front end, only the ones
 --                                                         near the spheres in the hubs (Loadout backdrop)
 -- Front end only (the hubs are playable, so their lighting stays as it is):
 --   DirectionalLight in the lighting rig                -> 20% (only lights the floor/sand)
 -- All of these materials expose a single vector parameter named "Param" (base color).
 --
--- The set is found once per level (FindAllOf, ~15 ms) and re-tinted once per second, so the game
--- resetting things is handled without hooks.
+-- The set is found when a level starts (a new PlayerController; FindAllOf, ~15 ms) and re-tinted once
+-- per second, so the game resetting things is handled without hooks.
 --
 -- UI widgets are handled by ui.lua (rule engine over reusable components; see that file).
 
@@ -84,6 +86,12 @@ local function discover(world, name)
             tint(comp, 0, CONFIG.wall)
             local l = ok(function() return a:K2_GetActorLocation() end)
             if l then spheres[#spheres + 1] = { X = l.X, Y = l.Y, Z = l.Z } end
+        elseif valid(comp) then
+            -- other set pieces drawn with the studio's materials (MID_ prefix once tinted)
+            local m = ok(function() return comp:GetMaterial(0) end)
+            if valid(m) and short(m):find("FrontendFloor_", 1, true) then
+                tint(comp, 0, mname == "Plane" and CONFIG.floor or CONFIG.wall)
+            end
         end
     end
     if CONFIG.hide_fog_planes and (fe or #spheres > 0) then
@@ -106,8 +114,10 @@ local function discover(world, name)
             scene.suns[#scene.suns + 1] = { obj = l, want = sun_orig[key] * CONFIG.sun_scale }
         end
     end
-    log(string.format("%s: %d tints, %d hidden actors, %d suns", name:match("([%w_]+)$") or "?",
-        #scene.tints, #scene.hide, #scene.suns))
+    if #scene.tints + #scene.hide + #scene.suns > 0 then
+        log(string.format("%s: %d tints, %d hidden actors, %d suns", name:match("([%w_]+)$") or "?",
+            #scene.tints, #scene.hide, #scene.suns))
+    end
 end
 
 -- rediscover on a level change, or when something we tinted is gone (never just because a level has
@@ -118,11 +128,23 @@ local function stale(world)
     return false
 end
 
-local function apply_scene()
+-- A new PlayerController means a new level. Looking at it right away (instead of on the next 1 s
+-- tick) tints the set sooner. (It did not remove the white flash after a tour; see FINDINGS.md.) Parts of a level can
+-- stream in after the controller exists, so a level where nothing was found is looked at again a
+-- few times while it is fresh.
+local FRESH_S, FRESH_EVERY_S, RETRY_EVERY_S = 4.0, 0.1, 0.5
+local new_pc = nil
+local fresh_until, retry_at = 0, 0
+
+local function apply_scene(now)
     PARAM = PARAM or FName("Param")
     local world, name = current_world()
     if not valid(world) then scene = nil; return end
-    if stale(world) then discover(world, name) end
+    if stale(world) then
+        discover(world, name); retry_at = now + RETRY_EVERY_S
+    elseif #scene.tints == 0 and #scene.hide == 0 and now < fresh_until and now >= retry_at then
+        discover(world, name); retry_at = now + RETRY_EVERY_S
+    end
     for _, t in ipairs(scene.tints) do
         if valid(t.mid) then t.mid:SetVectorParameterValue(PARAM, t.color) end
     end
@@ -134,10 +156,31 @@ local function apply_scene()
     end
 end
 
-LoopInGameThreadWithDelay(1000, function()
-    local s, e = pcall(apply_scene)
+-- the callback runs while the controller is being constructed: only note it, use it next frame
+NotifyOnNewObject("/Script/Engine.PlayerController", function(pc) new_pc = pc end)
+
+local next_at = 0
+local function scene_step()
+    local now = os.clock()
+    if new_pc then
+        local pc = new_pc
+        new_pc = nil
+        if valid(pc) and not full(pc):find("Default__", 1, true) then
+            pc_cached, world_cached, scene = pc, nil, nil
+            fresh_until, next_at = now + FRESH_S, now
+        end
+    end
+    if now < next_at then return end
+    next_at = now + (now < fresh_until and FRESH_EVERY_S or 1.0)
+    local s, e = pcall(apply_scene, now)
     if not s then log("scene error: " .. tostring(e)); scene = nil end
-end)
+end
+
+if type(LoopInGameThreadAfterFrames) == "function" then
+    LoopInGameThreadAfterFrames(1, scene_step)
+else
+    LoopInGameThreadWithDelay(16, scene_step)
+end
 
 if CONFIG.ui then
     local loaded, UI = pcall(require, "ui")
